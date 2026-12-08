@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task Statistics – Vistula Task Manager</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin: 1rem 0 1.5rem;
+    }
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 1.25rem;
+      text-align: center;
+    }
+    .stat-value {
+      font-size: 2rem;
+      font-weight: bold;
+      color: #2563eb;
+      margin: 0.25rem 0;
+    }
+    .stat-label {
+      font-size: 0.9rem;
+      color: #4b5563;
+    }
+    .category-stats-list {
+      list-style: none;
+      padding: 0;
+      margin: 0.75rem 0 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .category-stat-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>Task Manager Statistics</h1>
+      <!-- Replace PARTNER_STUDENT_ID with the student ID of the partner who implements this page -->
+      <p class="subtitle">Implemented by Student ID: <strong id="author-id">PARTNER_STUDENT_ID</strong></p>
+    </div>
+    <nav class="nav">
+      <a href="index.html" class="nav-link">Back to Tasks</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <h2>Overview</h2>
+        <button type="button" id="refresh-stats-btn">Refresh Statistics</button>
+      </div>
+      <div id="stats-status" class="status-message">Loading statistics...</div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Total Tasks</div>
+          <div class="stat-value" id="total-tasks">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Completed Tasks</div>
+          <div class="stat-value" id="completed-tasks">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Incomplete Tasks</div>
+          <div class="stat-value" id="incomplete-tasks">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Completion Rate</div>
+          <div class="stat-value" id="completion-rate">0%</div>
+        </div>
+      </div>
+
+      <h3>Tasks by Category</h3>
+      <ul id="category-stats-list" class="category-stats-list"></ul>
+    </section>
+  </main>
+
+  <script>
+    const totalTasksEl = document.getElementById("total-tasks");
+    const completedTasksEl = document.getElementById("completed-tasks");
+    const incompleteTasksEl = document.getElementById("incomplete-tasks");
+    const completionRateEl = document.getElementById("completion-rate");
+    const categoryStatsListEl = document.getElementById("category-stats-list");
+    const statsStatusEl = document.getElementById("stats-status");
+    const refreshBtn = document.getElementById("refresh-stats-btn");
+
+    async function loadStatistics() {
+      statsStatusEl.textContent = "Fetching latest data from Supabase...";
+      try {
+        const configRes = await fetch("config.json");
+        if (!configRes.ok) throw new Error("Could not load config.json");
+        const config = await configRes.json();
+
+        const baseUrl = config.supabaseUrl.replace(/\/+$/, "");
+        const headers = {
+          apikey: config.supabaseAnonKey,
+          Authorization: `Bearer ${config.supabaseAnonKey}`,
+          "Content-Type": "application/json"
+        };
+
+        // Fetch all tasks and all categories in parallel
+        const [tasksRes, categoriesRes] = await Promise.all([
+          fetch(`${baseUrl}/rest/v1/tasks?select=id,completed,category_id`, { headers }),
+          fetch(`${baseUrl}/rest/v1/categories?select=id,name&order=name.asc`, { headers })
+        ]);
+
+        if (!tasksRes.ok || !categoriesRes.ok) {
+          throw new Error("Failed to fetch data from Supabase REST API");
+        }
+
+        const tasks = await tasksRes.json();
+        const categories = await categoriesRes.json();
+
+        // Calculate core metrics
+        const total = tasks.length;
+        const completed = tasks.filter(t => t.completed).length;
+        const incomplete = total - completed;
+        const percentage = total > 0 ? ((completed / total) * 100).toFixed(1) : 0;
+
+        totalTasksEl.textContent = total;
+        completedTasksEl.textContent = completed;
+        incompleteTasksEl.textContent = incomplete;
+        completionRateEl.textContent = `${percentage}%`;
+
+        // Calculate tasks per category
+        categoryStatsListEl.innerHTML = "";
+        categories.forEach(cat => {
+          const count = tasks.filter(t => t.category_id === cat.id).length;
+          const li = document.createElement("li");
+          li.className = "category-stat-item";
+          li.innerHTML = `<span><strong>${cat.name}</strong></span><span>${count} task(s)</span>`;
+          categoryStatsListEl.appendChild(li);
+        });
+
+        // Also show uncategorized count if any exist
+        const uncategorizedCount = tasks.filter(t => t.category_id === null).length;
+        if (uncategorizedCount > 0) {
+          const li = document.createElement("li");
+          li.className = "category-stat-item";
+          li.innerHTML = `<span><em>Uncategorized</em></span><span>${uncategorizedCount} task(s)</span>`;
+          categoryStatsListEl.appendChild(li);
+        }
+
+        const now = new Date().toLocaleTimeString();
+        statsStatusEl.textContent = `Last updated at ${now}`;
+      } catch (err) {
+        statsStatusEl.textContent = `Error loading statistics: ${err.message}`;
+      }
+    }
+
+    refreshBtn.addEventListener("click", loadStatistics);
+    loadStatistics();
+  </script>
+</body>
+</html>
